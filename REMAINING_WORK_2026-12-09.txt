@@ -1,25 +1,33 @@
 AXIOM PLATFORM - REMAINING WORK & PHASE AUDIT
-Updated: 2026-12-22 (HEAD: d673878 + Part 7 working tree)
+Updated: 2026-12-30 (HEAD: 0162076 + Parts 12-14 Supabase live wiring)
 Repository: d:\BE-Project
 ================================================================================
 
 SUMMARY
 -------
-Parts 1, 2, 3, 4, 5 items 2-5, 6, and 7 (working tree), the ERP zero-mock
-purge (577f3a7), and the CSS stacking / overlap fixes (459bf84) are completed.
-This updated audit records everything still remaining across real .rssh course
-content compilation, connecting a live Supabase project / storage bucket using
-the new `.env.example` templates, production assets/installer builds, and
-automated frontend/CI tests.
+Parts 1 through 14 are completed, including live Supabase connection to
+Projectaxiom (emwdihbwnzodsafnbhcp, eu-west-1, Postgres 17.12), migrations
+001-012, the accept-institution-invite Edge Function, Postgres performance and
+RLS optimization (unindexed_foreign_keys 10 -> 0, multiple_permissive_policies
+22 -> 0), the Teacher & Student Join Request approval workflow, and the
+single-viewport /meadmin login redesign.
 
-Verification Status as of 2026-12-22:
-- apps/web ESLint (`npm run lint --workspace=apps/web`): Passing
-- apps/web TypeScript (`npx tsc -p apps/web/tsconfig.json --noEmit`): Passing
+This updated audit records everything still remaining across local FastAPI /
+Ollama setup, real .rssh course content compilation, automated invite email
+delivery, strict auth flag cleanup, storage bucket hosting, production
+assets/installer builds, and optional E2E tests.
+
+Verification Status as of 2026-12-30:
+- apps/web ESLint (`npm run lint --workspace=apps/web`): Passing (0)
+- apps/web TypeScript (`npx tsc -p apps/web/tsconfig.json --noEmit`): Passing (0)
+- apps/web guard tests (`node --test apps/web/tests/design_and_env.test.mjs`): 8/8 Passing
+- Supabase Projectaxiom (`emwdihbwnzodsafnbhcp`): Migrations 001-012 applied,
+  0 unindexed FKs, 0 multiple_permissive_policies warnings, Edge Function
+  `accept-institution-invite` ACTIVE (verify_jwt: false)
 - apps/desktop JS syntax (`node --check main.js`, `daemon.js`): Passing
-- apps/local-api tests: Passing (`test_phase7_auth.py`, `test_phase4.py`,
-  `test_phase5.py`, `test_phase5_rssh_integrity.py`)
-- Production build (`apps/web/dist`) & Electron installer: NOT rebuilt yet
-  (pending explicit permission per AGENTS.md)
+- apps/local-api tests: Passing (previously verified; local .venv not yet set up on this machine)
+- Production build (`apps/web/dist`) & Electron installer: Stale / NOT rebuilt
+  since Parts 12-14 (pending explicit permission per AGENTS.md)
 
 
 ================================================================================
@@ -511,27 +519,165 @@ PART 11: FINAL CODE, SECURITY & AIR-GAP CLOSURE [COMPLETED - WORKING TREE]
 
 
 ================================================================================
+PART 12: LIVE SUPABASE CONNECTION, HARDENING & POSTGRES OPTIMIZATION [COMPLETED - 2026-12-30]
+================================================================================
+
+1. [DONE] Live Supabase Project Connected (`Projectaxiom`)
+   - Project ref: `emwdihbwnzodsafnbhcp` (`eu-west-1`, Postgres 17.12).
+   - Configured `VITE_SUPABASE_URL="https://emwdihbwnzodsafnbhcp.supabase.co"` in
+     root `.env` and `apps/web/.env` (publishable keys verified matching).
+   - Applied migrations `001` through `007` live via Supabase MCP.
+
+2. [DONE] Verified Super Admin Allowlist & Security Hardening (`008`, `009`)
+   - Added `supabase/migrations/008_super_admin_allowlist.sql` creating
+     non-exposed `private.super_admin_allowlist` (RLS enabled, zero
+     anon/authenticated grants) seeded with:
+     `sarthak.sontakke05@gmail.com`, `rohitsable504@gmail.com`.
+   - Trigger `private.sync_allowlisted_super_admin()` promotes allowlisted
+     users to `super_admin` strictly AFTER `email_confirmed_at IS NOT NULL`.
+   - Added `supabase/migrations/009_revoke_trigger_rpc_execute.sql` revoking
+     direct `PUBLIC`/`anon`/`authenticated` RPC execution on trigger functions
+     (`public.handle_new_auth_user()`, `public.rls_auto_enable()`).
+
+3. [DONE] Postgres Query, Index & RLS Optimization (`010`, `011`)
+   - Added `supabase/migrations/010_postgres_performance_optimization.sql`:
+     - Added all 10 missing FK indexes (`attendances(section_id)`,
+       `course_teacher_assignments(section_id, semester_id)`, `exams(class_id)`,
+       `institution_invites(invited_by)`, `institutions(created_by)`,
+       `routines(class_id, section_id)`, `student_academic_records(section_id)`,
+       `students(section_id)`).
+     - Added 6 hot-path composite/partial indexes matching live frontend queries
+       (`institutions(created_at DESC)`, `institution_invites(institution_id, created_at DESC)`,
+       partial `profiles(created_at DESC) WHERE role IN ('teacher', 'student') AND institution_id IS NOT NULL`,
+       `academic_sessions(institution_id, start_date DESC)`,
+       `school_classes(institution_id, numeric_name ASC)`,
+       `teachers(institution_id, first_name ASC)`).
+     - Consolidated RLS policies to at most 1 permissive policy per role/action
+       (eliminated all 22 `multiple_permissive_policies` warnings).
+     - Ran `ANALYZE` to refresh planner statistics.
+   - Added `supabase/migrations/011_drop_redundant_indexes.sql` dropping 4
+     single-column indexes superseded by leftmost prefixes in `010`.
+   - Verification: `unindexed_foreign_keys` 10 -> 0,
+     `multiple_permissive_policies` 22 -> 0, `pg_constraint` FK audit `[]`.
+
+4. [DONE] Edge Function & Live Frontend Wiring
+   - Deployed Supabase Edge Function `accept-institution-invite` (`ACTIVE`,
+     `verify_jwt: false`, copy saved under
+     `supabase/functions/accept-institution-invite/index.ts`). Validates invite
+     tokens by SHA-256 hash, creates/updates the admin account server-side,
+     assigns `role = 'admin'` + `institution_id`, and marks invite accepted.
+   - `AuthScreen.tsx`: Loads signup institutions via `list_signup_institutions()`
+     RPC, verifies login role from `public.profiles` (joined with `institutions`),
+     and skips `localStorage` member writes when Supabase is configured.
+   - `PlatformAdminScreen.tsx`: Full live CRUD against `institutions`,
+     `institution_invites` (SHA-256 hash only), and `profiles` roster.
+   - `AcceptInviteScreen.tsx`: Live invite lookup via `get_institution_invite()`
+     and activation via `accept-institution-invite` Edge Function.
+   - `erp/supabase.ts`: Automatically attaches signed-in user's
+     `institution_id` on inserts and surfaces real Supabase errors instead of
+     silently falling back to `localStorage`.
+
+
+================================================================================
+PART 13: TEACHER & STUDENT JOIN REQUEST APPROVAL WORKFLOW [COMPLETED - 2026-12-30]
+================================================================================
+
+1. [DONE] Database Schema, Trigger & Atomic RPC (`012`)
+   - Added `supabase/migrations/012_join_requests_approval.sql`:
+     - Added `approval_status` (`pending` | `approved` | `rejected`) on
+       `public.profiles`.
+     - Added `public.join_requests` table with FK/composite/partial pending
+       indexes and 1-policy-per-action RLS.
+     - Gated `private.current_user_institution_id()` on
+       `approval_status = 'approved'` so pending/rejected users cannot read or
+       write any tenant ERP table until approved.
+     - Locked `approval_status` on self-updates in `profiles_update_consolidated`.
+     - Updated `handle_new_auth_user()` to mark institution signups `pending`
+       and insert a `join_requests` row (validating `target_teacher_id` is an
+       approved teacher in the same institution).
+     - Added `public.list_signup_teachers(p_institution_id)` RPC returning only
+       `(id, full_name, department)` of approved teachers.
+     - Added atomic `public.review_join_request()` RPC (`authenticated` only):
+       teachers approve/reject student requests assigned to them or unassigned;
+       admins approve/reject both teachers and students in their institution;
+       automatically registers approved users into `public.teachers` or
+       `public.students`.
+
+2. [DONE] Frontend Approval UX
+   - Created reusable `apps/web/src/components/shared/JoinRequestsPanel.tsx`
+     with status/role filters, search, approve button, and reject with optional
+     reason.
+   - Updated `AuthScreen.tsx` with optional Joined Teacher picker for student
+     signup and a live Waiting for Approval / Request Declined gate with Check
+     Status and Sign Out actions.
+   - Wired Join Requests into Institution Admin ERP (`adminTab === "requests"`,
+     `AdminWorkspace.tsx`, `AdminDashboard.tsx`, `WorkspaceSidebar.tsx`,
+     `erp/types.ts`) and Student Requests into Teacher Studio
+     (`teacherTab === "requests"`, `TeacherWorkspace.tsx`,
+     `WorkspaceSidebar.tsx`).
+
+
+================================================================================
+PART 14: /MEADMIN SINGLE-VIEW REDESIGN [COMPLETED - 2026-12-30]
+================================================================================
+
+1. [DONE] `apps/web/src/components/PlatformAdminScreen.tsx`
+   - Replaced the scrolling two-column owner login screen with a compact,
+     centered dark-glass card fitting in a single viewport (`h-[100dvh]`).
+   - Removed both `<img>` references to `role_super_admin_3d.jpg` and unused
+     `KeyRound` icon import.
+   - Deleted `apps/web/public/assets/3d/role_super_admin_3d.jpg`.
+   - Updated `supabase/README.md` to document migrations `008` through `012`.
+
+
+================================================================================
 COMPLETE REMAINING REQUIREMENTS CHECKLIST (TO BE 100% PRODUCTION-READY)
 ================================================================================
 
-A. REAL BACKEND & CLOUD CREDENTIALS (Excluded from offline work - Optional)
-   [ ] Provision a live Supabase project and execute topic-wise SQL migrations
-       `supabase/migrations/001` through `007` in order (`supabase/README.md`).
-   [ ] Copy `.env.example`, `apps/web/.env.example`, and
-       `apps/local-api/.env.example` to `.env` and fill in real credentials:
-       - `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (leave blank for offline
-         local SQLite auth/ERP mode)
-       - `STORAGE_BUCKET_KEY`, `STORAGE_BUCKET_SECRET`, bucket name/endpoint/region
-         for hosting `.rssh` archives and desktop installers
-       - Optional cloud LLM API keys (`GEMINI_API_KEY`, `OPENAI_API_KEY`, etc.)
-       - Optional production hardening flags (`AXIOM_REQUIRE_AUTH=true`,
-         `AXIOM_LOCAL_API_TOKEN`, `AXIOM_DISABLE_DOCS=true`, `AXIOM_CORS_ORIGINS`)
+A. SUPABASE CLOUD & AUTH FINALIZATION
+   [x] Provision live Supabase project (`Projectaxiom` / `emwdihbwnzodsafnbhcp`)
+       and apply migrations `001` through `012` + Edge Function
+       `accept-institution-invite`.
+   [x] Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in `.env` and
+       `apps/web/.env`.
+   [x] Configure `super_admin` allowlist (`sarthak.sontakke05@gmail.com`,
+       `rohitsable504@gmail.com`).
+   [ ] Sign up once with `sarthak.sontakke05@gmail.com` and/or
+       `rohitsable504@gmail.com` and confirm email so `super_admin` role
+       activates automatically.
+   [ ] Add automated email delivery (SMTP or Resend) for institution admin
+       invitations (currently invite links are copy-ready in `/meadmin` and
+       activated via `accept-institution-invite`).
+   [ ] Add custom join-notification emails (optional) when teachers/students
+       submit requests or get approved/rejected.
+   [ ] Set `VITE_STRICT_AUTH=true` (or remove `ALLOW_ANY_CREDENTIAL_LOGIN`
+       fallback in `apps/web/src/lib/api.ts`) once strict local auth is desired.
+   [ ] Check whether `PlatformStore` staging fallback / `localStorage` owner
+       gate in `PlatformAdminScreen.tsx` should be locked out in production builds.
+   [ ] Configure Object Storage bucket credentials (`STORAGE_BUCKET_*`) for
+       hosting `.rssh` archives and desktop installers.
+   [ ] Optional: tighten or add production hardening flags in root/backend
+       `.env` (`AXIOM_REQUIRE_AUTH=true`, `AXIOM_LOCAL_API_TOKEN`,
+       `AXIOM_DISABLE_DOCS=true`, `AXIOM_CORS_ORIGINS`).
+   [ ] Optional: configure Supabase Auth email templates & redirect URLs
+       (Site URL / Redirect URLs for desktop & production web domain).
+   [ ] Optional: copy SQL migration files into Supabase Dashboard SQL Editor
+       Saved Queries if you want them as clickable snippets outside
+       Database -> Migrations.
 
-B. REAL COURSE CONTENT & LOCAL AI RUNTIME
+B. LOCAL FASTAPI BACKEND, OLLAMA & REAL COURSE CONTENT
+   [ ] Install Python 3.11-3.13 (currently `python` resolves to WindowsApps
+       alias) and create `.venv`, install `requirements.txt`, and create
+       `apps/local-api/.env` from `apps/local-api/.env.example`.
+   [ ] Run `apps/local-api` on port `8000` (`npm run dev:api`) and verify live
+       frontend <-> FastAPI integration end-to-end (health, chat, OCR, RAG,
+       document upload, exam/slide/RSSH export).
    [ ] Install Ollama and run `.\scripts\setup_ollama.ps1 -Pull` to download
        `all-minilm` (embeddings) and a RAM-matched local chat model.
    [ ] Collect real university syllabus PDFs/DOCX/PPTX/PYQs and compile verified
        `.rssh` archives using `scripts/build_rssh.py --verify`.
+   [ ] Connect optional Cloud LLM fallback keys (`GEMINI_API_KEY`,
+       `OPENAI_API_KEY`, etc.) if Hybrid Mode is desired.
 
 C. OFFLINE OCR FOR STUDENT IMAGE INPUTS (PART 10 - COMPLETED & VERIFIED)
    [x] Add `rapidocr` + `onnxruntime` + `Pillow` to both `requirements.txt` files.
@@ -545,8 +691,9 @@ C. OFFLINE OCR FOR STUDENT IMAGE INPUTS (PART 10 - COMPLETED & VERIFIED)
        OCR smoke test (99.29% confidence, 2245 ms cold start on CPU).
 
 D. PRODUCTION BUILDS & PACKAGING (Approval Required per AGENTS.md)
-   [ ] Run `npm run build:web` to refresh stale `apps/web/dist` with Parts 4-11
-       fixes, OCR UI, air-gapped fonts, and Electron-safe `./assets/*` paths.
+   [ ] Run `npm run build:web` to refresh stale `apps/web/dist` with Parts 12-14
+       (live Supabase wiring, Join Requests approval UI, single-view `/meadmin`,
+       deleted `role_super_admin_3d.jpg`).
    [ ] Run `npm run package:desktop` to build `Axiom-Setup-1.0.0.exe` and
        portable zip, perform Windows smoke test (daemon launch, offline `file://`
        render, `.rssh` double-click import), and upload installer to release
@@ -557,6 +704,13 @@ E. OPTIONAL POLISH & FUTURE IMPROVEMENTS
        custom typography is desired offline (external Google Fonts CDN links
        are already removed; system font stacks are active with zero network
        requests).
-   [ ] Add Playwright or Vitest browser E2E specs for interactive user flows.
+   [ ] Add Playwright or Vitest browser E2E specs covering signup -> approval
+       queue -> ERP roster -> chat/RAG flows.
+   [ ] Add `pg_stat_statements` / `EXPLAIN ANALYZE` checks once real rows are
+       populated in Projectaxiom to confirm index scans in production.
    [ ] Optional math-formula OCR add-on (Pix2TeX / `LaTeX-OCR`, MIT, ~40-50 MB)
        for handwritten/printed equation-to-LaTeX conversion.
+   [ ] Optional: add live pending-request count badge in `WorkspaceSidebar.tsx`
+       for Admin (`Join Requests`) and Teacher (`Student Requests`) tabs.
+   [ ] Optional: display `approval_status` pill (`Pending`/`Approved`/`Rejected`)
+       in `/meadmin` member roster table.

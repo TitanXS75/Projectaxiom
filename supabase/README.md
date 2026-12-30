@@ -15,15 +15,27 @@ Execute these files in order in the Supabase SQL Editor (or with `supabase db pu
 | 5 | `005_notices_and_events.sql` | Communications | Tenant-scoped `notices`, `events` |
 | 6 | `006_indexes.sql` | Performance Indexes | Foreign-key, tenant (`institution_id`), partial active, and composite RLS indexes |
 | 7 | `007_rls_policies.sql` | Security / RLS & Summary View | `ENABLE ROW LEVEL SECURITY`, `(SELECT auth.uid())` `initPlan` policies, tenant isolation, `super_admin` access, and `security_invoker` `institution_member_summary` view |
+| 8 | `008_super_admin_allowlist.sql` | Super Admin Bootstrap | Non-exposed `private.super_admin_allowlist` table + verified-email promotion trigger for platform owners |
+| 9 | `009_revoke_trigger_rpc_execute.sql` | Security Hardening | Revokes direct `anon`/`authenticated` RPC execution on trigger functions |
+| 10 | `010_postgres_performance_optimization.sql` | Performance & RLS Tuning | Adds 10 missing FK indexes, 6 hot-path composite/partial indexes, and consolidates RLS to one permissive policy per role/action |
+| 11 | `011_drop_redundant_indexes.sql` | Index Hygiene | Drops 4 single-column indexes fully covered by the leftmost prefix of composite indexes from `010` |
+| 12 | `012_join_requests_approval.sql` | Join Requests & Approvals | Adds `profiles.approval_status`, `public.join_requests`, `list_signup_teachers()`, and atomic `review_join_request()` RPC (teachers approved by admin; students approved by joined teacher or admin) |
 
 ## Create Platform Owner (`super_admin`)
 
-Self-signup never grants `admin` or `super_admin`. After creating your creator account in Supabase Auth (or signing up once), run this in the Supabase SQL Editor:
+Self-signup never grants `admin` or `super_admin`. Verified emails listed in `private.super_admin_allowlist` (`sarthak.sontakke05@gmail.com` and `rohitsable504@gmail.com`) are automatically promoted once `email_confirmed_at` is set.
+
+To add more platform owners later, run this in the Supabase SQL Editor:
 
 ```sql
+INSERT INTO private.super_admin_allowlist (email)
+VALUES ('new-owner@domain.edu')
+ON CONFLICT (email) DO NOTHING;
+
+-- If already signed up and email-confirmed:
 UPDATE public.profiles
 SET role = 'super_admin'
-WHERE email = 'your-owner-email@domain.edu';
+WHERE lower(email) = 'new-owner@domain.edu';
 ```
 
 ## Environment Setup

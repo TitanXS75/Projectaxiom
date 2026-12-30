@@ -9,6 +9,7 @@ import { ExamGradeCenter } from "./ExamGradeCenter";
 import { TimetablePlanner } from "./TimetablePlanner";
 import { NoticeBoardView } from "./NoticeBoardView";
 import { CalendarEventsView } from "./CalendarEventsView";
+import { JoinRequestsPanel } from "@/components/shared/JoinRequestsPanel";
 
 interface AdminWorkspaceProps {
   adminTab: AdminTab;
@@ -19,6 +20,7 @@ export function AdminWorkspace({ adminTab, setAdminTab }: AdminWorkspaceProps) {
   return (
     <div className="w-full">
       {adminTab === "dashboard" && <AdminDashboard onNavigateTab={setAdminTab} />}
+      {adminTab === "requests" && <JoinRequestsPanel viewerRole="admin" />}
       {adminTab === "academic" && <AcademicManager />}
       {adminTab === "students" && <StudentDirectory />}
       {adminTab === "teachers" && <TeacherDirectory />}

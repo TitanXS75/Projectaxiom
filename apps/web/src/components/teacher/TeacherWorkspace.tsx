@@ -29,8 +29,9 @@ import {
 } from "@/lib/api";
 import { AppleLoader } from "../ui/AppleLoader";
 import { AppleSelect } from "../ui/AppleSelect";
+import { JoinRequestsPanel } from "../shared/JoinRequestsPanel";
 
-export type TeacherTab = "curriculum" | "exam_builder" | "slides" | "export";
+export type TeacherTab = "curriculum" | "exam_builder" | "slides" | "export" | "requests";
 
 interface TeacherWorkspaceProps {
   activeTab: TeacherTab;
@@ -917,6 +918,10 @@ export function TeacherWorkspace({
             )}
           </button>
         </div>
+      )}
+
+      {activeTab === "requests" && (
+        <JoinRequestsPanel viewerRole="teacher" />
       )}
     </div>
   );

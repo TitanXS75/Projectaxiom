@@ -1,5 +1,6 @@
 export type AdminTab =
   | "dashboard"
+  | "requests"
   | "academic"
   | "students"
   | "teachers"

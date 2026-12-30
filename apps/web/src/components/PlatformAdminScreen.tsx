@@ -15,7 +15,6 @@ import {
   Eye,
   EyeOff,
   GraduationCap,
-  KeyRound,
   Lock,
   LogOut,
   Mail,
@@ -57,6 +56,21 @@ function formatShortDate(iso: string): string {
   });
 }
 
+function generateSecureInviteToken(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    const bytes = new Uint8Array(24);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 16)}`;
+}
+
+async function sha256Hex(value: string): Promise<string> {
+  const data = new TextEncoder().encode(value);
+  const digest = await window.crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 export function PlatformAdminScreen({
   onExitHome,
   onPreviewInvite
@@ -75,6 +89,7 @@ export function PlatformAdminScreen({
   // Registry state
   const [institutions, setInstitutions] = useState<PlatformInstitution[]>([]);
   const [members, setMembers] = useState<InstitutionMember[]>([]);
+  const [registryError, setRegistryError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedInstitutionId, setSelectedInstitutionId] = useState<string | null>(null);
   const [memberTab, setMemberTab] = useState<MemberTab>("teachers");
@@ -95,17 +110,121 @@ export function PlatformAdminScreen({
   const [recentInviteInstitution, setRecentInviteInstitution] = useState<PlatformInstitution | null>(null);
   const [copiedInviteId, setCopiedInviteId] = useState<string | null>(null);
 
-  const reloadRegistry = () => {
+  const reloadRegistry = async () => {
+    if (isSupabaseConfigured && supabase) {
+      setRegistryError(null);
+      const [instRes, invitesRes, profilesRes] = await Promise.all([
+        supabase
+          .from("institutions")
+          .select("id, name, code, location, contact_email, created_at")
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("institution_invites")
+          .select("institution_id, email, status, accepted_at, created_at")
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("profiles")
+          .select("id, institution_id, full_name, email, role, id_number, department, created_at")
+          .in("role", ["teacher", "student"])
+          .not("institution_id", "is", null)
+          .order("created_at", { ascending: false })
+      ]);
+
+      if (instRes.error) {
+        setRegistryError(instRes.error.message);
+        return;
+      }
+
+      const latestInviteByInst = new Map<
+        string,
+        { status: string; accepted_at?: string | null; created_at: string }
+      >();
+      if (!invitesRes.error && Array.isArray(invitesRes.data)) {
+        for (const row of invitesRes.data) {
+          if (!latestInviteByInst.has(row.institution_id)) {
+            latestInviteByInst.set(row.institution_id, row);
+          }
+        }
+      }
+
+      const mappedInstitutions: PlatformInstitution[] = (instRes.data || []).map((row) => {
+        const inv = latestInviteByInst.get(row.id);
+        return {
+          id: row.id,
+          name: row.name,
+          code: row.code,
+          location: row.location || undefined,
+          contactEmail: row.contact_email || undefined,
+          inviteStatus: inv?.status === "accepted" ? "accepted" : "pending",
+          inviteSentAt: inv?.created_at || undefined,
+          inviteAcceptedAt: inv?.accepted_at || undefined,
+          createdAt: row.created_at
+        };
+      });
+
+      const mappedMembers: InstitutionMember[] = (profilesRes.data || [])
+        .filter((row) => Boolean(row.institution_id))
+        .map((row) => ({
+          id: row.id,
+          institutionId: row.institution_id as string,
+          name: row.full_name || row.email.split("@")[0] || "Member",
+          email: row.email,
+          role: row.role === "teacher" ? "teacher" : "student",
+          idNumber: row.id_number || undefined,
+          department: row.department || undefined,
+          joinedAt: row.created_at
+        }));
+
+      setInstitutions(mappedInstitutions);
+      setMembers(mappedMembers);
+      return;
+    }
+
     setInstitutions(PlatformStore.getInstitutions());
     setMembers(PlatformStore.getAllMembers());
   };
 
   useEffect(() => {
     if (!ownerEmail) return;
-    reloadRegistry();
-    const handleStorage = () => reloadRegistry();
-    window.addEventListener("storage", handleStorage);
-    return () => window.removeEventListener("storage", handleStorage);
+    let active = true;
+    const init = async () => {
+      if (isSupabaseConfigured && supabase) {
+        const { data: userData } = await supabase.auth.getUser();
+        if (!active) return;
+        if (!userData.user) {
+          PlatformOwnerAuth.clearSession();
+          setOwnerEmail(null);
+          return;
+        }
+        const { data: profile } = await supabase
+          .from("profiles")
+          .select("role")
+          .eq("id", userData.user.id)
+          .maybeSingle();
+        if (!active) return;
+        if (profile?.role !== "super_admin") {
+          await supabase.auth.signOut().catch(() => {});
+          PlatformOwnerAuth.clearSession();
+          setOwnerEmail(null);
+          return;
+        }
+      }
+      await reloadRegistry();
+    };
+    void init();
+    if (!isSupabaseConfigured) {
+      const handleStorage = () => {
+        void reloadRegistry();
+      };
+      window.addEventListener("storage", handleStorage);
+      return () => {
+        active = false;
+        window.removeEventListener("storage", handleStorage);
+      };
+    }
+    return () => {
+      active = false;
+    };
   }, [ownerEmail]);
 
   const countsByInstitution = useMemo(() => {
@@ -234,17 +353,79 @@ export function PlatformAdminScreen({
     setFormError(null);
   };
 
-  const handleAddInstitution = (e: React.FormEvent) => {
+  const handleAddInstitution = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
     try {
+      if (isSupabaseConfigured && supabase) {
+        const cleanName = instName.trim();
+        const cleanEmail = instEmail.trim().toLowerCase();
+        if (!cleanName) {
+          throw new Error("Institution name is required.");
+        }
+        if (!cleanEmail || !cleanEmail.includes("@")) {
+          throw new Error("Please enter a valid institute admin email address.");
+        }
+        const cleanCode = (instCode.trim() || generateInstitutionCode(cleanName)).toUpperCase();
+        const { data: userData } = await supabase.auth.getUser();
+        const createdBy = userData.user?.id || null;
+
+        const { data: instRow, error: instErr } = await supabase
+          .from("institutions")
+          .insert({
+            name: cleanName,
+            code: cleanCode,
+            location: instLocation.trim() || null,
+            contact_email: cleanEmail,
+            created_by: createdBy
+          })
+          .select("id, name, code, location, contact_email, created_at")
+          .single();
+
+        if (instErr || !instRow) {
+          throw new Error(instErr?.message || "Could not create institution.");
+        }
+
+        const rawToken = generateSecureInviteToken();
+        const tokenHash = await sha256Hex(rawToken);
+        const { error: inviteErr } = await supabase.from("institution_invites").insert({
+          institution_id: instRow.id,
+          email: cleanEmail,
+          token_hash: tokenHash,
+          status: "pending",
+          invited_by: createdBy
+        });
+
+        if (inviteErr) {
+          throw new Error(inviteErr.message);
+        }
+
+        const created: PlatformInstitution = {
+          id: instRow.id,
+          name: instRow.name,
+          code: instRow.code,
+          location: instRow.location || undefined,
+          contactEmail: instRow.contact_email || undefined,
+          inviteStatus: "pending",
+          inviteToken: rawToken,
+          inviteSentAt: new Date().toISOString(),
+          createdAt: instRow.created_at
+        };
+
+        await reloadRegistry();
+        resetAddForm();
+        setShowAddModal(false);
+        setRecentInviteInstitution(created);
+        return;
+      }
+
       const created = PlatformStore.addInstitution({
         name: instName,
         code: instCode,
         location: instLocation,
         contactEmail: instEmail
       });
-      reloadRegistry();
+      await reloadRegistry();
       resetAddForm();
       setShowAddModal(false);
       setRecentInviteInstitution(created);
@@ -265,27 +446,87 @@ export function PlatformAdminScreen({
     }
   };
 
-  const handleResendInvite = (inst: PlatformInstitution) => {
+  const handleResendInvite = async (inst: PlatformInstitution) => {
+    if (isSupabaseConfigured && supabase) {
+      setRegistryError(null);
+      if (!inst.contactEmail) {
+        setRegistryError("This institution has no admin email configured.");
+        return;
+      }
+      const { data: userData } = await supabase.auth.getUser();
+      await supabase
+        .from("institution_invites")
+        .update({ status: "revoked" })
+        .eq("institution_id", inst.id)
+        .eq("status", "pending");
+
+      const rawToken = generateSecureInviteToken();
+      const tokenHash = await sha256Hex(rawToken);
+      const { error } = await supabase.from("institution_invites").insert({
+        institution_id: inst.id,
+        email: inst.contactEmail.trim().toLowerCase(),
+        token_hash: tokenHash,
+        status: "pending",
+        invited_by: userData.user?.id || null
+      });
+      if (error) {
+        setRegistryError(error.message);
+        return;
+      }
+      await reloadRegistry();
+      setRecentInviteInstitution({
+        ...inst,
+        inviteStatus: "pending",
+        inviteToken: rawToken,
+        inviteSentAt: new Date().toISOString()
+      });
+      return;
+    }
+
     const updated = PlatformStore.regenerateInvite(inst.id);
     if (updated) {
-      reloadRegistry();
+      await reloadRegistry();
       setRecentInviteInstitution(updated);
     }
   };
 
-  const handleConfirmDeleteInstitution = () => {
+  const handleConfirmDeleteInstitution = async () => {
     if (!institutionToDelete) return;
-    PlatformStore.removeInstitution(institutionToDelete.id);
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase
+        .from("institutions")
+        .delete()
+        .eq("id", institutionToDelete.id);
+      if (error) {
+        setRegistryError(error.message);
+        setInstitutionToDelete(null);
+        return;
+      }
+    } else {
+      PlatformStore.removeInstitution(institutionToDelete.id);
+    }
     if (selectedInstitutionId === institutionToDelete.id) {
       setSelectedInstitutionId(null);
     }
     setInstitutionToDelete(null);
-    reloadRegistry();
+    await reloadRegistry();
   };
 
-  const handleRemoveMember = (memberId: string) => {
+  const handleRemoveMember = async (memberId: string) => {
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase
+        .from("profiles")
+        .update({ institution_id: null })
+        .eq("id", memberId);
+      if (error) {
+        setRegistryError(error.message);
+        return;
+      }
+      await reloadRegistry();
+      return;
+    }
     PlatformStore.removeMember(memberId);
-    reloadRegistry();
+    await reloadRegistry();
   };
 
   const previewCode = instCode.trim()
@@ -294,14 +535,14 @@ export function PlatformAdminScreen({
       ? generateInstitutionCode(instName)
       : "AUTO";
 
-  // ─── FULL-SCREEN OWNER AUTHENTICATION GATE ───
+  // ─── SINGLE-VIEW OWNER AUTHENTICATION GATE ───
   if (!ownerEmail) {
     return (
-      <div className="min-h-[100dvh] w-full bg-black text-[#f5f5f7] flex flex-col relative overflow-x-hidden antialiased">
-        <div className="pointer-events-none fixed -top-40 left-1/2 -translate-x-1/2 w-[900px] h-[460px] bg-[#0071e3]/15 blur-[160px] rounded-full" />
-        <div className="pointer-events-none fixed bottom-0 right-0 w-[520px] h-[360px] bg-[#30d158]/10 blur-[160px] rounded-full" />
+      <div className="h-[100dvh] w-full bg-black text-[#f5f5f7] flex flex-col relative overflow-hidden antialiased">
+        <div className="pointer-events-none fixed -top-36 left-1/2 -translate-x-1/2 w-[760px] h-[380px] bg-[#0071e3]/15 blur-[150px] rounded-full" />
+        <div className="pointer-events-none fixed -bottom-32 right-1/4 w-[460px] h-[300px] bg-[#30d158]/10 blur-[150px] rounded-full" />
 
-        <header className="relative z-10 w-full px-4 sm:px-8 lg:px-10 py-5 flex items-center justify-between border-b border-white/[0.08] bg-black/40 backdrop-blur-xl">
+        <header className="relative z-10 w-full px-4 sm:px-8 py-4 flex items-center justify-between border-b border-white/[0.08] bg-black/40 backdrop-blur-xl shrink-0">
           <button
             type="button"
             onClick={onExitHome}
@@ -312,132 +553,104 @@ export function PlatformAdminScreen({
           </button>
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold uppercase tracking-wider bg-[#0071e3]/15 text-[#38bdf8] border border-[#0071e3]/30">
             <ShieldCheck className="h-3.5 w-3.5" />
-            <span>Platform Owner Gate</span>
+            <span>Platform Owner</span>
           </span>
         </header>
 
-        <main className="relative z-10 flex-1 w-full grid grid-cols-1 lg:grid-cols-12">
-          {/* Left Panel */}
-          <section className="hidden lg:flex lg:col-span-5 flex-col justify-between p-10 xl:p-12 border-r border-white/[0.08] bg-[#0e0e10]/70 backdrop-blur-xl gap-6">
-            <div className="flex flex-col gap-6">
-              <div className="h-14 w-14 rounded-2xl bg-[#0071e3]/15 border border-[#0071e3]/30 flex items-center justify-center">
-                <KeyRound className="h-7 w-7 text-[#38bdf8]" />
+        <main className="relative z-10 flex-1 w-full flex items-center justify-center p-4 sm:p-6">
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.25 }}
+            className="w-full max-w-md rounded-3xl bg-[#111113]/90 border border-white/10 backdrop-blur-2xl shadow-2xl shadow-black/70 p-7 sm:p-9 flex flex-col gap-6"
+          >
+            <div className="flex flex-col items-center text-center gap-3">
+              <div className="h-12 w-12 rounded-2xl bg-[#0071e3]/15 border border-[#0071e3]/30 flex items-center justify-center">
+                <ShieldCheck className="h-6 w-6 text-[#38bdf8]" />
               </div>
               <div>
-                <h1 className="text-3xl xl:text-4xl font-bold tracking-tight text-white leading-tight">
-                  Axiom Master Admin Console
+                <h1 className="text-2xl font-bold tracking-tight text-white">
+                  Master Admin Console
                 </h1>
-                <p className="text-sm xl:text-base text-[#86868b] mt-3 leading-relaxed max-w-md">
-                  Restricted platform owner access for managing registered institutions and reviewing enrolled teachers and students across Axiom.
+                <p className="text-xs sm:text-sm text-[#86868b] mt-1.5 leading-relaxed">
+                  {isSupabaseConfigured
+                    ? "Sign in with your super_admin account to manage institutions."
+                    : "Enter any email and password to open staging mode."}
                 </p>
               </div>
-
-              {/* 3D Master Admin Emblem */}
-              <div className="w-full max-w-sm aspect-square rounded-3xl bg-black border border-white/[0.08] relative overflow-hidden flex items-center justify-center p-4 shadow-2xl group">
-                <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(56,189,248,0.12),transparent_65%)]" />
-                <img
-                  src="./assets/3d/role_super_admin_3d.jpg"
-                  alt="Axiom Master Admin"
-                  className="relative z-10 h-full w-full object-contain rounded-2xl group-hover:scale-105 transition-transform duration-500"
-                />
-              </div>
             </div>
 
-            <div className="flex flex-col gap-3 text-xs text-[#86868b]">
-              <div className="flex items-center gap-2.5 p-3.5 rounded-2xl bg-black/50 border border-white/[0.08]">
-                <Lock className="h-4 w-4 text-[#30d158] shrink-0" />
-                <span>
-                  {isSupabaseConfigured
-                    ? "Verified against Supabase Auth and super_admin profile role."
-                    : "Temporary staging login enabled. Any email and password works until Supabase is connected."}
-                </span>
-              </div>
-            </div>
-          </section>
-
-          {/* Right Panel: Sign In */}
-          <section className="lg:col-span-7 flex flex-col justify-center p-6 sm:p-12 lg:p-16">
-            <div className="w-full max-w-xl">
-              <div className="lg:hidden mb-6 w-44 h-44 rounded-3xl bg-black border border-white/[0.08] p-2.5 flex items-center justify-center overflow-hidden shadow-xl">
-                <img
-                  src="./assets/3d/role_super_admin_3d.jpg"
-                  alt="Axiom Master Admin"
-                  className="h-full w-full object-contain rounded-2xl"
-                />
+            <form onSubmit={handleOwnerAuthSubmit} className="flex flex-col gap-4">
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[11px] font-semibold uppercase tracking-wider text-[#86868b]">
+                  Owner Email
+                </label>
+                <div className="relative flex items-center">
+                  <Mail className="h-4 w-4 text-[#86868b] absolute left-3.5 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={authEmail}
+                    onChange={(e) => setAuthEmail(e.target.value)}
+                    placeholder="owner@axiom.edu"
+                    autoComplete="username"
+                    autoFocus
+                    className="w-full pl-10 pr-4 py-3 rounded-xl bg-black/60 border border-white/10 text-sm text-white placeholder-[#86868b] outline-none focus:border-[#0071e3] transition-all"
+                  />
+                </div>
               </div>
 
-              <h2 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
-                Sign in to Master Console
-              </h2>
-              <p className="text-sm text-[#86868b] mt-2">
-                {isSupabaseConfigured
-                  ? "Enter your super_admin Supabase credentials to continue."
-                  : "Enter any email and password to unlock this console while in staging mode."}
-              </p>
-
-              <form onSubmit={handleOwnerAuthSubmit} className="mt-8 flex flex-col gap-5">
-                <div className="flex flex-col gap-2">
-                  <label className="text-xs font-semibold uppercase tracking-wider text-[#86868b]">
-                    Owner Email
-                  </label>
-                  <div className="relative flex items-center">
-                    <Mail className="h-4.5 w-4.5 text-[#86868b] absolute left-4 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={authEmail}
-                      onChange={(e) => setAuthEmail(e.target.value)}
-                      placeholder="owner@axiom.edu"
-                      autoComplete="username"
-                      autoFocus
-                      className="w-full pl-11 pr-4 py-3.5 rounded-xl bg-[#161618] border border-white/10 text-sm sm:text-base text-white placeholder-[#86868b] outline-none focus:border-[#0071e3] transition-all"
-                    />
-                  </div>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[11px] font-semibold uppercase tracking-wider text-[#86868b]">
+                  Password
+                </label>
+                <div className="relative flex items-center">
+                  <Lock className="h-4 w-4 text-[#86868b] absolute left-3.5 pointer-events-none" />
+                  <input
+                    type={showAuthPassword ? "text" : "password"}
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    placeholder="Enter password"
+                    autoComplete="current-password"
+                    className="w-full pl-10 pr-10 py-3 rounded-xl bg-black/60 border border-white/10 text-sm text-white placeholder-[#86868b] outline-none focus:border-[#0071e3] transition-all"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowAuthPassword(!showAuthPassword)}
+                    className="absolute right-3 text-[#86868b] hover:text-white transition-colors cursor-pointer"
+                  >
+                    {showAuthPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
                 </div>
+              </div>
 
-                <div className="flex flex-col gap-2">
-                  <label className="text-xs font-semibold uppercase tracking-wider text-[#86868b]">
-                    Password
-                  </label>
-                  <div className="relative flex items-center">
-                    <Lock className="h-4.5 w-4.5 text-[#86868b] absolute left-4 pointer-events-none" />
-                    <input
-                      type={showAuthPassword ? "text" : "password"}
-                      value={authPassword}
-                      onChange={(e) => setAuthPassword(e.target.value)}
-                      placeholder="Enter owner password"
-                      autoComplete="current-password"
-                      className="w-full pl-11 pr-11 py-3.5 rounded-xl bg-[#161618] border border-white/10 text-sm sm:text-base text-white placeholder-[#86868b] outline-none focus:border-[#0071e3] transition-all"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowAuthPassword(!showAuthPassword)}
-                      className="absolute right-3.5 text-[#86868b] hover:text-white transition-colors cursor-pointer"
-                    >
-                      {showAuthPassword ? <EyeOff className="h-4.5 w-4.5" /> : <Eye className="h-4.5 w-4.5" />}
-                    </button>
-                  </div>
+              {authError && (
+                <div className="p-3 rounded-xl bg-[#ff453a]/10 border border-[#ff453a]/30 text-xs text-[#ff453a]">
+                  {authError}
                 </div>
+              )}
 
-                {authError && (
-                  <div className="p-3.5 rounded-xl bg-[#ff453a]/10 border border-[#ff453a]/30 text-xs sm:text-sm text-[#ff453a]">
-                    {authError}
-                  </div>
+              <button
+                type="submit"
+                disabled={authSubmitting}
+                className="w-full mt-1 py-3 px-6 rounded-xl bg-[#0071e3] hover:bg-[#0077ed] text-white text-sm font-semibold tracking-wide transition-all shadow-lg active:scale-[0.99] cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                {authSubmitting ? (
+                  <AppleLoader size="sm" />
+                ) : (
+                  <span>Unlock Console</span>
                 )}
+              </button>
+            </form>
 
-                <button
-                  type="submit"
-                  disabled={authSubmitting}
-                  className="w-full py-3.5 px-6 rounded-xl bg-[#0071e3] hover:bg-[#0077ed] text-white text-sm sm:text-base font-semibold tracking-wide transition-all shadow-lg active:scale-[0.99] cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50"
-                >
-                  {authSubmitting ? (
-                    <AppleLoader size="sm" />
-                  ) : (
-                    <span>Unlock Master Console</span>
-                  )}
-                </button>
-              </form>
+            <div className="flex items-center justify-center gap-2 pt-3 border-t border-white/[0.06] text-[11px] text-[#86868b]">
+              <Lock className="h-3.5 w-3.5 text-[#30d158] shrink-0" />
+              <span>
+                {isSupabaseConfigured
+                  ? "Verified via Supabase Auth and super_admin role"
+                  : "Staging mode enabled until Supabase is configured"}
+              </span>
             </div>
-          </section>
+          </motion.div>
         </main>
       </div>
     );
@@ -518,11 +731,13 @@ export function PlatformAdminScreen({
         {/* Storage Status Notice */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3 rounded-2xl bg-[#161618]/80 border border-white/[0.08] backdrop-blur-xl text-xs text-[#86868b]">
           <div className="flex items-center gap-2.5">
-            <Database className="h-4 w-4 text-[#ff9f0a] shrink-0" />
+            <Database className={`h-4 w-4 shrink-0 ${isSupabaseConfigured ? "text-[#30d158]" : "text-[#ff9f0a]"}`} />
             <span>
-              {isSupabaseConfigured
-                ? "Supabase connected. Run migrations 001 through 007 to enable live multi-tenant database sync."
-                : "Local staging mode active. Institutions added here appear immediately in Teacher and Student Sign Up; database sync will activate once Supabase queries are applied."}
+              {registryError
+                ? `Database error: ${registryError}`
+                : isSupabaseConfigured
+                  ? "Live Supabase database connected (Projectaxiom). Institutions, invites, and rosters sync in real time."
+                  : "Local staging mode active. Institutions added here appear immediately in Teacher and Student Sign Up; database sync will activate once Supabase queries are applied."}
             </span>
           </div>
           <span className="font-mono text-[11px] text-white/60 shrink-0">/meadmin</span>
@@ -817,9 +1032,9 @@ export function PlatformAdminScreen({
                         Added {formatShortDate(selectedInstitution.createdAt)}
                       </span>
                     </div>
-                    {selectedInstitution.inviteToken && (
+                    {(selectedInstitution.inviteToken || isSupabaseConfigured) && (
                       <div className="flex flex-wrap items-center gap-2 mt-3">
-                        {selectedInstitution.inviteStatus !== "accepted" && (
+                        {selectedInstitution.inviteToken && selectedInstitution.inviteStatus !== "accepted" && (
                           <>
                             <button
                               type="button"
@@ -849,11 +1064,11 @@ export function PlatformAdminScreen({
                         )}
                         <button
                           type="button"
-                          onClick={() => handleResendInvite(selectedInstitution)}
+                          onClick={() => void handleResendInvite(selectedInstitution)}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/10 border border-white/10 text-xs font-medium text-[#86868b] hover:text-white transition-all cursor-pointer"
                         >
                           <RefreshCw className="h-3.5 w-3.5" />
-                          <span>Resend Invite</span>
+                          <span>{isSupabaseConfigured ? "Generate New Invite" : "Resend Invite"}</span>
                         </button>
                       </div>
                     )}
@@ -1180,7 +1395,13 @@ export function PlatformAdminScreen({
               </div>
 
               <p className="text-xs sm:text-sm text-[#86868b] leading-relaxed">
-                In staging mode, real Gmail delivery is not active yet. Share or open this invite link to preview what <span className="text-white font-medium">{recentInviteInstitution.contactEmail}</span> will see to confirm and create the institute password.
+                {isSupabaseConfigured
+                  ? "This secure invite link is stored only as a SHA-256 hash in Supabase and can only be viewed once here. Copy and share it with "
+                  : "In staging mode, real Gmail delivery is not active yet. Share or open this invite link to preview what "}
+                <span className="text-white font-medium">{recentInviteInstitution.contactEmail}</span>
+                {isSupabaseConfigured
+                  ? " so they can confirm and set their institute admin password. You can generate a new link anytime."
+                  : " will see to confirm and create the institute password."}
               </p>
 
               <div className="p-3 rounded-xl bg-black/60 border border-white/10 font-mono text-[11px] text-[#38bdf8] break-all">

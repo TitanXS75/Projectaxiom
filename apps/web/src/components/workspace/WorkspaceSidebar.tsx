@@ -270,6 +270,27 @@ export function WorkspaceSidebar({
                   </button>
 
                   <button
+                    onClick={() => { setAdminTab("requests"); closeOnMobile(); }}
+                    title="Join Requests"
+                    className={`flex items-center rounded-2xl transition-all cursor-pointer ${
+                      effectiveCollapsed
+                        ? `h-11 w-11 justify-center ${
+                            adminTab === "requests"
+                              ? "bg-[#1c1c1e] text-white shadow-sm border border-white/10"
+                              : "text-[#86868b] hover:bg-white/[0.04] hover:text-white"
+                          }`
+                        : `w-full gap-3 px-3.5 py-2.5 text-xs font-medium ${
+                            adminTab === "requests"
+                              ? "bg-[#1c1c1e] text-white font-semibold shadow-sm border border-white/10"
+                              : "text-[#86868b] hover:bg-white/[0.04] hover:text-white"
+                          }`
+                    }`}
+                  >
+                    <UserCheck className="h-4 w-4 text-[#ff9f0a] flex-shrink-0" />
+                    {!effectiveCollapsed && <span>Join Requests</span>}
+                  </button>
+
+                  <button
                     onClick={() => { setAdminTab("academic"); closeOnMobile(); }}
                     title="Academic Structure"
                     className={`flex items-center rounded-2xl transition-all cursor-pointer ${
@@ -654,6 +675,27 @@ export function WorkspaceSidebar({
               >
                 <Package className="h-4 w-4 text-[#0071e3] flex-shrink-0" />
                 {!effectiveCollapsed && <span>Export .rssh Package</span>}
+              </button>
+
+              <button
+                onClick={() => { setTeacherTab("requests"); closeOnMobile(); }}
+                title="Student Join Requests"
+                className={`flex items-center rounded-2xl transition-all cursor-pointer ${
+                  effectiveCollapsed
+                    ? `h-11 w-11 justify-center ${
+                        teacherTab === "requests"
+                          ? "bg-[#1c1c1e] text-white shadow-sm border border-white/10"
+                          : "text-[#86868b] hover:bg-white/[0.04] hover:text-white"
+                      }`
+                    : `w-full gap-3 px-3.5 py-2.5 text-xs font-medium ${
+                        teacherTab === "requests"
+                          ? "bg-[#1c1c1e] text-white font-semibold shadow-sm border border-white/10"
+                          : "text-[#86868b] hover:bg-white/[0.04] hover:text-white"
+                      }`
+                }`}
+              >
+                <UserCheck className="h-4 w-4 text-[#30d158] flex-shrink-0" />
+                {!effectiveCollapsed && <span>Student Requests</span>}
               </button>
 
               {/* Quick ERP Switcher Button for Teacher */}

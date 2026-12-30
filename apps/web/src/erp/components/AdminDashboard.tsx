@@ -101,7 +101,13 @@ export function AdminDashboard({
               Manage institutional records, academic rosters, notices, and campus schedules from a unified administrative console.
             </p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 flex-wrap">
+            <button
+              onClick={() => onNavigateTab && onNavigateTab("requests")}
+              className="btn-apple-secondary px-5 py-2.5 rounded-full text-xs font-semibold cursor-pointer border border-[#ff9f0a]/30 text-[#ff9f0a] hover:bg-[#ff9f0a]/10"
+            >
+              Join Requests
+            </button>
             <button
               onClick={() => onNavigateTab && onNavigateTab("students")}
               className="btn-apple-primary px-5 py-2.5 rounded-full text-xs font-semibold cursor-pointer"

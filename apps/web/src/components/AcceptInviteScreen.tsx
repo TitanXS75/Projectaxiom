@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import {
   AlertTriangle,
@@ -16,6 +16,7 @@ import {
   User
 } from "lucide-react";
 import { PlatformInstitution, PlatformStore } from "@/lib/platformStore";
+import { isSupabaseConfigured, supabase } from "@/erp/supabase";
 import { AppleLoader } from "./ui/AppleLoader";
 
 interface AcceptInviteScreenProps {
@@ -29,19 +30,75 @@ export function AcceptInviteScreen({
   onExitHome,
   onGoToAdminLogin
 }: AcceptInviteScreenProps) {
-  const initialInstitution = useMemo<PlatformInstitution | null>(
-    () => PlatformStore.getInstitutionByInviteToken(token),
-    [token]
+  const [institution, setInstitution] = useState<PlatformInstitution | null>(() =>
+    isSupabaseConfigured ? null : PlatformStore.getInstitutionByInviteToken(token)
   );
-
-  const [institution, setInstitution] = useState<PlatformInstitution | null>(initialInstitution);
+  const [loadingInvite, setLoadingInvite] = useState<boolean>(isSupabaseConfigured);
+  const [inviteLoadError, setInviteLoadError] = useState<string | null>(null);
   const [adminName, setAdminName] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [accepted, setAccepted] = useState(initialInstitution?.inviteStatus === "accepted");
+  const [accepted, setAccepted] = useState<boolean>(
+    () => !isSupabaseConfigured && PlatformStore.getInstitutionByInviteToken(token)?.inviteStatus === "accepted"
+  );
+
+  useEffect(() => {
+    const client = supabase;
+    if (!isSupabaseConfigured || !client) return;
+    let active = true;
+    const loadInvite = async () => {
+      setLoadingInvite(true);
+      setInviteLoadError(null);
+      try {
+        const { data, error } = await client.rpc("get_institution_invite", {
+          p_token: token
+        });
+        if (!active) return;
+        if (error) {
+          setInviteLoadError(error.message);
+          setInstitution(null);
+          return;
+        }
+        const row = Array.isArray(data) ? data[0] : data;
+        if (!row) {
+          setInstitution(null);
+          return;
+        }
+        if (row.status === "expired" || row.status === "revoked") {
+          setInviteLoadError(
+            row.status === "expired"
+              ? "This invitation link has expired. Ask the Axiom platform owner to resend your invite link."
+              : "This invitation link has been revoked. Ask the Axiom platform owner for a fresh link."
+          );
+          setInstitution(null);
+          return;
+        }
+        setInstitution({
+          id: row.institution_id,
+          name: row.institution_name,
+          code: row.institution_code,
+          location: row.institution_location || undefined,
+          contactEmail: row.email,
+          inviteStatus: row.status === "accepted" ? "accepted" : "pending",
+          createdAt: ""
+        });
+        setAccepted(row.status === "accepted");
+      } catch (err: unknown) {
+        if (!active) return;
+        setInviteLoadError(err instanceof Error ? err.message : "Could not verify invitation.");
+        setInstitution(null);
+      } finally {
+        if (active) setLoadingInvite(false);
+      }
+    };
+    void loadInvite();
+    return () => {
+      active = false;
+    };
+  }, [token]);
 
   const handleConfirmInvite = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,13 +119,48 @@ export function AcceptInviteScreen({
 
     setSubmitting(true);
     try {
-      const updated = await PlatformStore.acceptInstitutionInvite({
-        token,
-        adminName,
-        password
-      });
-      setInstitution(updated);
-      setAccepted(true);
+      if (isSupabaseConfigured && supabase) {
+        const { data, error } = await supabase.functions.invoke("accept-institution-invite", {
+          body: {
+            token,
+            admin_name: adminName.trim(),
+            password
+          }
+        });
+        if (error) {
+          let message = error.message || "Could not accept invitation.";
+          const maybeContext = (error as { context?: Response }).context;
+          if (maybeContext && typeof maybeContext.json === "function") {
+            const body = await maybeContext.json().catch(() => null);
+            if (body && typeof body.error === "string") {
+              message = body.error;
+            }
+          }
+          throw new Error(message);
+        }
+        if (data?.error) {
+          throw new Error(String(data.error));
+        }
+        setInstitution((prev) =>
+          prev
+            ? {
+                ...prev,
+                inviteStatus: "accepted",
+                adminName: data?.admin_name || adminName.trim(),
+                inviteAcceptedAt: data?.accepted_at || new Date().toISOString()
+              }
+            : prev
+        );
+        setAccepted(true);
+      } else {
+        const updated = await PlatformStore.acceptInstitutionInvite({
+          token,
+          adminName,
+          password
+        });
+        setInstitution(updated);
+        setAccepted(true);
+      }
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : "Could not accept invitation.");
     } finally {
@@ -99,7 +191,12 @@ export function AcceptInviteScreen({
       </header>
 
       <main className="relative z-10 flex-1 w-full flex items-center justify-center p-4 sm:p-8">
-        {!institution ? (
+        {loadingInvite ? (
+          <div className="w-full max-w-lg rounded-3xl bg-[#161618]/95 border border-white/10 p-10 text-center flex flex-col items-center gap-4 shadow-2xl">
+            <AppleLoader size="md" />
+            <p className="text-sm text-[#86868b]">Verifying invitation link...</p>
+          </div>
+        ) : !institution ? (
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
@@ -110,7 +207,8 @@ export function AcceptInviteScreen({
             </div>
             <h1 className="text-2xl font-bold text-white">Invitation Not Found</h1>
             <p className="text-sm text-[#86868b] leading-relaxed">
-              This invitation link is invalid, expired, or belongs to a different browser session in staging mode. Ask the Axiom platform owner to resend your invite link.
+              {inviteLoadError ||
+                "This invitation link is invalid, expired, or belongs to a different session. Ask the Axiom platform owner to resend your invite link."}
             </p>
             <button
               type="button"
