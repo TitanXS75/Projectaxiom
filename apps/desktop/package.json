@@ -23,6 +23,8 @@
     "appId": "ai.axiom.desktop",
     "productName": "Axiom",
     "electronVersion": "33.4.11",
+    "npmRebuild": false,
+    "nodeGypRebuild": false,
     "copyright": "Copyright © 2026 Axiom Platform",
     "directories": {
       "output": "dist",
