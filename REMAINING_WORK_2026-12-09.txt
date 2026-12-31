@@ -1,16 +1,20 @@
 AXIOM PLATFORM - REMAINING WORK & PHASE AUDIT
-Updated: 2026-12-30 (HEAD: 0162076 + Parts 12-14 Supabase live wiring)
+Updated: 2026-12-31 (HEAD: b11397e + CI & auth lockdown)
 Repository: d:\BE-Project
+Live Web App: https://projectaxiom.vercel.app/
+Desktop Releases: https://github.com/TitanXS75/Projectaxiom/releases/tag/v1.0.0
 ================================================================================
 
 SUMMARY
 -------
-Parts 1 through 14 are completed, including live Supabase connection to
+Parts 1 through 17 are completed, including live Supabase connection to
 Projectaxiom (emwdihbwnzodsafnbhcp, eu-west-1, Postgres 17.12), migrations
 001-012, the accept-institution-invite Edge Function, Postgres performance and
-RLS optimization (unindexed_foreign_keys 10 -> 0, multiple_permissive_policies
-22 -> 0), the Teacher & Student Join Request approval workflow, and the
-single-viewport /meadmin login redesign.
+RLS optimization, the Teacher & Student Join Request approval workflow, the
+single-viewport /meadmin login redesign, web-vs-desktop gating (explore and
+login online; chat and .rssh require desktop app), live GitHub Releases v1.0.0
+installers for Windows/macOS/Linux, Vercel SPA production config, Axiom CI
+fix (tracking apps/web/.env.example), and production auth bypass lockdown.
 
 This updated audit records everything still remaining across local FastAPI /
 Ollama setup, real .rssh course content compilation, automated invite email
@@ -650,10 +654,16 @@ A. SUPABASE CLOUD & AUTH FINALIZATION
        activated via `accept-institution-invite`).
    [ ] Add custom join-notification emails (optional) when teachers/students
        submit requests or get approved/rejected.
-   [ ] Set `VITE_STRICT_AUTH=true` (or remove `ALLOW_ANY_CREDENTIAL_LOGIN`
-       fallback in `apps/web/src/lib/api.ts`) once strict local auth is desired.
-   [ ] Check whether `PlatformStore` staging fallback / `localStorage` owner
-       gate in `PlatformAdminScreen.tsx` should be locked out in production builds.
+   [x] Disable `ALLOW_ANY_CREDENTIAL_LOGIN` fallback in `apps/web/src/lib/api.ts`
+       for production builds (remains dev-only when `VITE_STRICT_AUTH !== "true"`).
+   [x] Lock out `PlatformStore` / `localStorage` owner bypass in
+       `PlatformAdminScreen.tsx` for production builds.
+   [x] Fix `Axiom CI` by un-ignoring and committing `apps/web/.env.example`.
+   [ ] Set GitHub repo variables `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`
+       so future tagged desktop releases include live Supabase login/ERP.
+   [ ] Configure Supabase Auth Site URL (`https://projectaxiom.vercel.app`) and
+       Redirect URLs (`https://projectaxiom.vercel.app/**`), and confirm Vercel
+       Root Directory is `apps/web` with Supabase env vars set.
    [ ] Configure Object Storage bucket credentials (`STORAGE_BUCKET_*`) for
        hosting `.rssh` archives and desktop installers.
    [ ] Optional: tighten or add production hardening flags in root/backend
@@ -690,14 +700,22 @@ C. OFFLINE OCR FOR STUDENT IMAGE INPUTS (PART 10 - COMPLETED & VERIFIED)
        `tests/test_phase10_ocr.py` (9/9), and passed live FastAPI TestClient
        OCR smoke test (99.29% confidence, 2245 ms cold start on CPU).
 
-D. PRODUCTION BUILDS & PACKAGING (Approval Required per AGENTS.md)
-   [ ] Run `npm run build:web` to refresh stale `apps/web/dist` with Parts 12-14
-       (live Supabase wiring, Join Requests approval UI, single-view `/meadmin`,
-       deleted `role_super_admin_3d.jpg`).
-   [ ] Run `npm run package:desktop` to build `Axiom-Setup-1.0.0.exe` and
-       portable zip, perform Windows smoke test (daemon launch, offline `file://`
-       render, `.rssh` double-click import), and upload installer to release
-       hosting so `DownloadScreen.tsx` serves a live binary.
+D. PRODUCTION BUILDS, WEB GATING & PACKAGING
+   [x] Implement web-vs-desktop gating (`runtime.ts`, `DesktopRequiredModal.tsx`):
+       website visitors can explore and sign in online; chat, OCR, `.rssh`
+       upload/create/export, and local AI features prompt to install the app for
+       their detected OS (Windows `.exe`, macOS `.dmg`, Linux `.AppImage`/`.deb`).
+   [x] Upgrade `DownloadScreen.tsx` for Windows, macOS (Apple Silicon + Intel),
+       and Linux (AppImage + `.deb`) linked to permanent GitHub Releases URLs.
+   [x] Configure `.github/workflows/release-desktop.yml` and publish live
+       `v1.0.0` release on `TitanXS75/Projectaxiom` with all 6 installers.
+   [x] Add `apps/web/vercel.json`, canonical `https://projectaxiom.vercel.app`
+       invite/password-reset URLs, Open Graph metadata, and CORS origin default.
+   [ ] Tag a new desktop release (e.g. `v1.0.1`) after setting GitHub Actions
+       `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` variables so desktop
+       builds connect to live Supabase too.
+   [ ] Optional: add code-signing certificates for Windows/macOS installers to
+       remove SmartScreen/Gatekeeper first-launch warnings.
 
 E. OPTIONAL POLISH & FUTURE IMPROVEMENTS
    [ ] Drop self-hosted `.woff2` font files into `apps/web/public/fonts/` if

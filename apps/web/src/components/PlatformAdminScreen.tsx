@@ -78,7 +78,13 @@ export function PlatformAdminScreen({
   // Authentication gate state
   const [ownerEmail, setOwnerEmail] = useState<string | null>(() => {
     const active = PlatformOwnerAuth.getActiveSession();
-    return active ? active.email : null;
+    if (!active) return null;
+    const isProdBuild = Boolean((import.meta as ImportMeta & { env?: { PROD?: boolean } }).env?.PROD);
+    if ((isSupabaseConfigured || isProdBuild) && active.provider !== "supabase") {
+      PlatformOwnerAuth.clearSession();
+      return null;
+    }
+    return active.email;
   });
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
@@ -321,7 +327,11 @@ export function PlatformAdminScreen({
         const session = PlatformOwnerAuth.saveSession(data.user.email || email, "supabase");
         setOwnerEmail(session.email);
       } else {
-        // Temporary staging bypass until Supabase Auth is connected
+        const isProdBuild = Boolean((import.meta as ImportMeta & { env?: { PROD?: boolean } }).env?.PROD);
+        if (isProdBuild) {
+          throw new Error("Supabase Auth must be configured to access Platform Admin in production builds.");
+        }
+        // Dev-only local staging mode when Supabase is not configured
         const session = PlatformOwnerAuth.saveSession(email, "local");
         setOwnerEmail(session.email);
       }

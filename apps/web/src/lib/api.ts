@@ -21,9 +21,10 @@ export const API_BASE_URL =
 const SESSION_TOKEN_STORAGE_KEY = "axiom_session_token";
 const AUTH_USER_STORAGE_KEY = "axiom_authenticated_user";
 const OFFLINE_TOKEN_PREFIX = "local_offline_";
-// Temporary bypass so any credentials work before the real backend is connected.
-// Set VITE_STRICT_AUTH=true (or remove this fallback) once backend auth is required.
+// Dev-only fallback so local UI work is unblocked before the backend is started.
+// Disabled automatically in all production builds and whenever VITE_STRICT_AUTH=true.
 const ALLOW_ANY_CREDENTIAL_LOGIN =
+  Boolean((import.meta as any).env?.DEV) &&
   (import.meta as any).env?.VITE_STRICT_AUTH !== "true";
 let desktopLocalApiToken: string | null = null;
 let desktopLocalTokenInitPromise: Promise<string | null> | null = null;
