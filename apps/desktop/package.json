@@ -4,6 +4,7 @@
   "description": "Axiom - Local-First, Air-Gapped Curriculum-Aware Learning Desktop Container",
   "main": "src/main.js",
   "author": "Axiom Platform",
+  "homepage": "https://github.com/TitanXS75/Projectaxiom",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
@@ -136,10 +137,10 @@
       ]
     },
     "appImage": {
-      "artifactName": "Axiom-Linux-${arch}.${ext}"
+      "artifactName": "Axiom-Linux-x64.AppImage"
     },
     "deb": {
-      "artifactName": "Axiom-Linux-${arch}.${ext}"
+      "artifactName": "Axiom-Linux-x64.deb"
     },
     "nsis": {
       "artifactName": "Axiom-Windows-${arch}-Setup.${ext}",
