@@ -1,6 +1,7 @@
 // Local-first platform registry for Axiom creator/super-admin (/meadmin).
 // Currently backed by browser localStorage so UI flows work end-to-end before
 // Supabase SQL migrations and live queries are connected.
+import { PUBLIC_APP_URL } from "@/lib/runtime";
 
 export type InstitutionInviteStatus = "pending" | "accepted";
 
@@ -21,12 +22,9 @@ export interface PlatformInstitution {
 }
 
 export function buildInstitutionInviteUrl(token: string): string {
-  if (typeof window === "undefined") {
-    return `/invite?token=${encodeURIComponent(token)}`;
-  }
   const encoded = encodeURIComponent(token);
-  if (window.location.protocol === "file:") {
-    return `${window.location.href.split("#")[0]}#/invite?token=${encoded}`;
+  if (typeof window === "undefined" || window.location.protocol === "file:") {
+    return `${PUBLIC_APP_URL}/invite?token=${encoded}`;
   }
   return `${window.location.origin}/invite?token=${encoded}`;
 }

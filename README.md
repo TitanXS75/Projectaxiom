@@ -56,14 +56,21 @@ The project specification is organized into modular sections:
 
 ---
 
-## 🚀 Getting Started (Development Setup)
+## Live Web App & Desktop Releases
+
+- **Website**: https://projectaxiom.vercel.app/
+- **Desktop Installers (Windows, macOS, Linux)**: https://github.com/TitanXS75/Projectaxiom/releases/latest
+
+---
+
+## Getting Started (Development Setup)
 
 To run the local-first application stack in a simulated developer environment:
 
 1. Clone the repository:
    ```bash
-   git clone https://github.com/TitanXS75/BE-Project.git
-   cd BE-Project
+   git clone https://github.com/TitanXS75/Projectaxiom.git
+   cd Projectaxiom
    ```
 
 2. Make sure you have [Ollama](https://ollama.com) installed and running on your machine.

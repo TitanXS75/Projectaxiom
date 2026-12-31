@@ -23,6 +23,13 @@ export interface DesktopPlatformInfo {
 export const GITHUB_RELEASES_BASE_URL =
   "https://github.com/TitanXS75/Projectaxiom/releases/latest/download";
 
+export const PUBLIC_APP_URL = (
+  ((import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_APP_URL ||
+    "https://projectaxiom.vercel.app")
+)
+  .trim()
+  .replace(/\/+$/, "");
+
 interface DesktopBridge {
   isElectron?: boolean;
 }

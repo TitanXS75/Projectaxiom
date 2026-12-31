@@ -4,6 +4,7 @@
 // and SHA-256 verification codes so every flow works end-to-end before backend setup.
 
 import { isSupabaseConfigured, supabase } from "@/erp/supabase";
+import { PUBLIC_APP_URL } from "@/lib/runtime";
 
 const LOCAL_CREDENTIALS_KEY = "axiom_local_passwords_v1";
 const RESET_CHALLENGE_KEY = "axiom_password_reset_challenge_v1";
@@ -279,7 +280,7 @@ export async function requestPasswordReset(email: string): Promise<{
     const redirectTo =
       typeof window !== "undefined" && window.location.protocol !== "file:"
         ? `${window.location.origin}/login`
-        : undefined;
+        : `${PUBLIC_APP_URL}/login`;
     const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
       redirectTo
     });

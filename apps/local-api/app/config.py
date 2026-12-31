@@ -13,6 +13,7 @@ def _parse_bool_env(name: str, default: bool = False) -> bool:
 
 def _parse_cors_origins() -> list[str]:
     defaults = [
+        "https://projectaxiom.vercel.app",
         "http://localhost:3000",
         "http://127.0.0.1:3000",
         "http://localhost:7575",
