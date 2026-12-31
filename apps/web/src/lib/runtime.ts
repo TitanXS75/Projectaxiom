@@ -21,7 +21,7 @@ export interface DesktopPlatformInfo {
 }
 
 export const GITHUB_RELEASES_BASE_URL =
-  "https://github.com/TitanXS75/BE-Project/releases/latest/download";
+  "https://github.com/TitanXS75/Projectaxiom/releases/latest/download";
 
 interface DesktopBridge {
   isElectron?: boolean;
