@@ -217,7 +217,7 @@ export function WelcomeScreen({ onStart, onHowItWorks, onDownloadExe, onOpenAdmi
                 onClick={onDownloadExe}
                 className="px-6 py-3 rounded-2xl bg-white/[0.03] hover:bg-white/[0.08] text-[#a1a1aa] hover:text-white border border-white/[0.08] hover:border-white/15 text-sm sm:text-base font-medium backdrop-blur-md hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 cursor-pointer"
               >
-                Download EXE
+                Download App
               </button>
             </div>
           </div>

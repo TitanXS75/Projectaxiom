@@ -31,6 +31,7 @@ import {
   QuizGradeResult,
   UnitDistributionItem
 } from "@/lib/api";
+import { detectUserOS, getDesktopPlatforms, isDesktopApp } from "@/lib/runtime";
 
 export type StudentTab = "chat" | "quizzes" | "teachback" | "pyq" | "study_plan";
 
@@ -83,6 +84,7 @@ interface StudentWorkspaceProps {
   // Cloud AI settings
   cloudConfig: CloudAiConfig;
   onOpenAIModelModal: () => void;
+  onRequireDesktop?: (featureName: string) => boolean;
 }
 
 function FormattedMarkdownMessage({ content }: { content: string }) {
@@ -248,8 +250,11 @@ export function StudentWorkspace({
   pyqTopics,
   unitDistribution,
   cloudConfig,
-  onOpenAIModelModal
+  onOpenAIModelModal,
+  onRequireDesktop
 }: StudentWorkspaceProps) {
+  const isDesktop = isDesktopApp();
+  const detectedPlatform = getDesktopPlatforms().find((p) => p.id === detectUserOS());
   // ─── CHAT IMAGE OCR STATE ───
   const imageInputRef = useRef<HTMLInputElement>(null);
   const [ocrPreviewUrl, setOcrPreviewUrl] = useState<string | null>(null);
@@ -284,6 +289,9 @@ export function StudentWorkspace({
   }, [ocrPreviewUrl]);
 
   const handleImageFileSelected = async (file: File) => {
+    if (onRequireDesktop && !onRequireDesktop("Image OCR & AI Tutor Chat")) {
+      return;
+    }
     const allowedTypes = ["image/png", "image/jpeg", "image/webp", "image/bmp"];
     const lowerName = file.name.toLowerCase();
     const hasAllowedExt = [".png", ".jpg", ".jpeg", ".webp", ".bmp"].some((ext) => lowerName.endsWith(ext));
@@ -402,6 +410,9 @@ export function StudentWorkspace({
   const [studyPlanError, setStudyPlanError] = useState<string | null>(null);
 
   const handleFetchStudyPlan = async () => {
+    if (onRequireDesktop && !onRequireDesktop("Personalized Study Planner")) {
+      return;
+    }
     setGeneratingPlan(true);
     setStudyPlanError(null);
     try {
@@ -429,10 +440,11 @@ export function StudentWorkspace({
   }, [subjectId]);
 
   useEffect(() => {
+    if (!isDesktop) return;
     if (activeTab === "study_plan" && studyPlanSchedule.length === 0 && !generatingPlan && !studyPlanError) {
       handleFetchStudyPlan();
     }
-  }, [activeTab, subjectId, studyPlanSchedule.length]);
+  }, [activeTab, subjectId, studyPlanSchedule.length, isDesktop]);
 
   const toggleDayCompletion = (dayNum: number) => {
     setCompletedDays((prev) => {
@@ -453,6 +465,23 @@ export function StudentWorkspace({
       {/* ─── TAB 1: AI TUTOR CHAT (EXTREME LEFT AND RIGHT) ─── */}
       {activeTab === "chat" && (
         <div className="w-full h-full flex flex-col justify-between gap-6 px-1 sm:px-2">
+          {!isDesktop && (
+            <div className="p-4 rounded-2xl bg-[#0071e3]/10 border border-[#0071e3]/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
+              <div className="text-xs sm:text-sm text-[#d1d1d6] leading-relaxed">
+                <span className="font-semibold text-white">Preview mode on web.</span>{" "}
+                Chatting and uploading <code className="text-white font-mono text-xs">.rssh</code> files run locally on your device. Install Axiom for {detectedPlatform?.name || "Desktop"} ({detectedPlatform?.extension || ".exe"}) to start studying offline.
+              </div>
+              {onRequireDesktop && (
+                <button
+                  type="button"
+                  onClick={() => onRequireDesktop("AI Tutor Chat")}
+                  className="px-4 py-2 rounded-xl bg-white hover:bg-neutral-200 text-black text-xs font-semibold cursor-pointer transition-colors shrink-0"
+                >
+                  Install for {detectedPlatform?.name || "Desktop"}
+                </button>
+              )}
+            </div>
+          )}
           <div className="flex-1 overflow-y-auto flex flex-col gap-6 pr-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
             {messages.map((msg, idx) => (
               <div

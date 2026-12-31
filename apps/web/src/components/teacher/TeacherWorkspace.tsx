@@ -30,6 +30,7 @@ import {
 import { AppleLoader } from "../ui/AppleLoader";
 import { AppleSelect } from "../ui/AppleSelect";
 import { JoinRequestsPanel } from "../shared/JoinRequestsPanel";
+import { isDesktopApp } from "@/lib/runtime";
 
 export type TeacherTab = "curriculum" | "exam_builder" | "slides" | "export" | "requests";
 
@@ -51,6 +52,7 @@ interface TeacherWorkspaceProps {
   setExportComplete: (comp: boolean) => void;
   cloudConfig: CloudAiConfig;
   onOpenAIModelModal: () => void;
+  onRequireDesktop?: (featureName: string) => boolean;
 }
 
 export function TeacherWorkspace({
@@ -70,8 +72,10 @@ export function TeacherWorkspace({
   exportComplete,
   setExportComplete,
   cloudConfig,
-  onOpenAIModelModal
+  onOpenAIModelModal,
+  onRequireDesktop
 }: TeacherWorkspaceProps) {
+  const isDesktop = isDesktopApp();
   const isCloudActive = cloudConfig.mode === "cloud" || (cloudConfig.mode === "hybrid" && cloudConfig.isValid);
   const subjectSlug = activeSubject.toLowerCase().replace(/\s+/g, "-");
 
@@ -112,10 +116,10 @@ export function TeacherWorkspace({
 
   // Fetch documents list when tab changes to curriculum
   useEffect(() => {
-    if (activeTab === "curriculum") {
+    if (activeTab === "curriculum" && isDesktop) {
       fetchDocumentsList();
     }
-  }, [activeTab, activeSubject]);
+  }, [activeTab, activeSubject, isDesktop]);
 
   const fetchDocumentsList = async () => {
     setLoadingDocs(true);
@@ -160,6 +164,9 @@ export function TeacherWorkspace({
   };
 
   const handleFileUpload = async (file: File) => {
+    if (onRequireDesktop && !onRequireDesktop("Upload Course Documents")) {
+      return;
+    }
     const validExtensions = [".pdf", ".docx", ".txt", ".pptx"];
     const ext = file.name.substring(file.name.lastIndexOf(".")).toLowerCase();
     if (!validExtensions.includes(ext)) {
@@ -193,6 +200,9 @@ export function TeacherWorkspace({
 
   // ─── DOCUMENT ANALYSIS HANDLER ───
   const handleAnalyzeDocument = async () => {
+    if (onRequireDesktop && !onRequireDesktop("AI Curriculum Analysis")) {
+      return;
+    }
     if (!docText.trim()) return;
     setAnalyzingDoc(true);
     try {
@@ -225,6 +235,9 @@ export function TeacherWorkspace({
 
   // ─── EXAM PAPER GENERATION HANDLER ───
   const handleGenerateExam = async () => {
+    if (onRequireDesktop && !onRequireDesktop("Exam Blueprint Generator")) {
+      return;
+    }
     setGeneratingExam(true);
     setExamError(null);
     setExamResult(null);
@@ -270,6 +283,9 @@ export function TeacherWorkspace({
 
   // ─── SLIDES GENERATION HANDLER ───
   const handleGenerateSlides = async () => {
+    if (onRequireDesktop && !onRequireDesktop("Slide Deck Generator")) {
+      return;
+    }
     if (!slideTopic.trim()) return;
     setGeneratingSlides(true);
     setSlidesError(null);
@@ -318,6 +334,9 @@ export function TeacherWorkspace({
 
   // ─── RSSH EXPORT HANDLER ───
   const handleExportRSSH = async () => {
+    if (onRequireDesktop && !onRequireDesktop("Export .rssh Course Package")) {
+      return;
+    }
     setIsExporting(true);
     setExportError(null);
     setExportResult(null);

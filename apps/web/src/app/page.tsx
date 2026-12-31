@@ -21,6 +21,8 @@ import { SpecsModal } from "@/components/modals/SpecsModal";
 import { LogoutModal } from "@/components/modals/LogoutModal";
 import { AIModelSettingsModal } from "@/components/modals/AIModelSettingsModal";
 import { RSSHPackageViewerModal } from "@/components/modals/RSSHPackageViewerModal";
+import { DesktopRequiredModal } from "@/components/shared/DesktopRequiredModal";
+import { isDesktopApp } from "@/lib/runtime";
 import {
   fetchSystemDiagnostics,
   requestModelRecommendation,
@@ -226,7 +228,14 @@ export default function Home() {
   const [showSubjectModal, setShowSubjectModal] = useState(false);
   const [showSpecsModal, setShowSpecsModal] = useState(false);
   const [showRSSHModal, setShowRSSHModal] = useState(false);
+  const [desktopPromptFeature, setDesktopPromptFeature] = useState<string | null>(null);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+
+  const requireDesktop = useCallback((featureName: string): boolean => {
+    if (isDesktopApp()) return true;
+    setDesktopPromptFeature(featureName);
+    return false;
+  }, []);
 
   useEffect(() => {
     if (!isMobileSidebarOpen) return;
@@ -396,6 +405,7 @@ export default function Home() {
   const [quizError, setQuizError] = useState<string | null>(null);
 
   const handleGenerateQuiz = async () => {
+    if (!requireDesktop("Adaptive Quiz Generator")) return;
     setGeneratingQuiz(true);
     setQuizError(null);
     try {
@@ -479,38 +489,44 @@ export default function Home() {
   // Initial load
   useEffect(() => {
     async function initCheck() {
-      await initDesktopLocalToken();
-      try {
-        const diag = await fetchSystemDiagnostics();
-        setDiagnostics(diag);
-      } catch {
-        setDiagnostics(null);
-      }
+      const runningInDesktop = isDesktopApp();
+      if (runningInDesktop) {
+        await initDesktopLocalToken();
+        try {
+          const diag = await fetchSystemDiagnostics();
+          setDiagnostics(diag);
+        } catch {
+          setDiagnostics(null);
+        }
 
-      // Load active packages from backend (never substitute fake subjects)
-      try {
-        const pkgs = await fetchActiveSubjects();
-        if (pkgs && pkgs.subjects && pkgs.subjects.length > 0) {
-          const mapped = pkgs.subjects.map((s) => ({
-            name: s.subject_name || s.package_id,
-            code: s.package_id.toUpperCase(),
-            units: s.stats?.units_count ?? 0,
-            docs: s.stats?.documents_count ?? 0,
-            chunks: s.stats?.chunks_count ?? 0,
-            rssh: `${s.package_id}.rssh`
-          }));
-          setSubjectsList(mapped);
-          setActiveSubject((prev) => prev || mapped[0].name);
-        } else {
+        // Load active packages from backend (never substitute fake subjects)
+        try {
+          const pkgs = await fetchActiveSubjects();
+          if (pkgs && pkgs.subjects && pkgs.subjects.length > 0) {
+            const mapped = pkgs.subjects.map((s) => ({
+              name: s.subject_name || s.package_id,
+              code: s.package_id.toUpperCase(),
+              units: s.stats?.units_count ?? 0,
+              docs: s.stats?.documents_count ?? 0,
+              chunks: s.stats?.chunks_count ?? 0,
+              rssh: `${s.package_id}.rssh`
+            }));
+            setSubjectsList(mapped);
+            setActiveSubject((prev) => prev || mapped[0].name);
+          } else {
+            setSubjectsList([]);
+          }
+        } catch {
           setSubjectsList([]);
         }
-      } catch {
+      } else {
+        setDiagnostics(null);
         setSubjectsList([]);
       }
 
       // Restore and verify any active local/offline auth session token
       try {
-        const session = await fetchCurrentAuthUser();
+        const session = runningInDesktop ? await fetchCurrentAuthUser() : null;
         if (session?.user) {
           setAuthenticatedUser({
             name: session.user.name,
@@ -558,7 +574,7 @@ export default function Home() {
 
   // Fetch dynamic curriculum units and PYQ trends when subject changes
   useEffect(() => {
-    if (!activeSubject.trim()) {
+    if (!activeSubject.trim() || !isDesktopApp()) {
       setCurriculumUnits([]);
       setActiveUnit("");
       setPyqTopics([]);
@@ -627,7 +643,7 @@ export default function Home() {
     navigateTo("auth");
   };
 
-  // Handle Authentication Success -> Sets user and launches real Stepper calibration
+  // Handle Authentication Success -> Let web users explore immediately; run hardware scan on desktop
   const handleAuthSuccess = async (user: AuthUser) => {
     setAuthenticatedUser(user);
     setMode(user.role);
@@ -636,6 +652,14 @@ export default function Home() {
       setPrimaryRole("teacher");
     } else if (user.role === "student") {
       setPrimaryRole("student");
+    }
+
+    if (!isDesktopApp()) {
+      setStudentInHub(true);
+      setTeacherInHub(true);
+      setAdminInHub(true);
+      navigateTo("workspace");
+      return;
     }
 
     // Launch real hardware diagnostics and recommendation scan for stepper
@@ -693,6 +717,7 @@ export default function Home() {
 
   // Chat sender
   const handleSendMessage = async (queryText?: string, ocrContext?: string) => {
+    if (!requireDesktop("AI Tutor Chat")) return;
     const textToSend = queryText || inputQuery;
     const cleanOcr = ocrContext?.trim();
     if ((!textToSend.trim() && !cleanOcr) || isStreaming) return;
@@ -783,6 +808,7 @@ export default function Home() {
 
   // Evaluate Teach-Back
   const handleEvaluateTeachBack = async () => {
+    if (!requireDesktop("Teach-Back Concept Evaluation")) return;
     if (!teachBackInput.trim()) return;
     setEvaluatingTeachBack(true);
     try {
@@ -1065,6 +1091,7 @@ export default function Home() {
                     activeSubject={activeSubject}
                     onSelectSubject={handleSelectSubject}
                     onEnterWorkspace={() => setStudentInHub(false)}
+                    onRequireDesktop={requireDesktop}
                     onImportPackage={(newSubject) => {
                       setSubjectsList((prev) => {
                         if (prev.some((s) => s.name === newSubject.name)) return prev;
@@ -1108,6 +1135,7 @@ export default function Home() {
                     subjectId={activeSubject.toLowerCase().replace(/\s+/g, "-")}
                     cloudConfig={cloudConfig}
                     onOpenAIModelModal={() => setShowAIModelModal(true)}
+                    onRequireDesktop={requireDesktop}
                   />
                 )
               ) : (
@@ -1122,6 +1150,7 @@ export default function Home() {
                       }
                       setTeacherInHub(false);
                     }}
+                    onRequireDesktop={requireDesktop}
                     onCreateNewSubject={(newSubj) => {
                       const slug = newSubj.name
                         .trim()
@@ -1161,6 +1190,7 @@ export default function Home() {
                     setExportComplete={setExportComplete}
                     cloudConfig={cloudConfig}
                     onOpenAIModelModal={() => setShowAIModelModal(true)}
+                    onRequireDesktop={requireDesktop}
                   />
                 )
               )}
@@ -1189,6 +1219,7 @@ export default function Home() {
             subjectsList={subjectsList}
             activeSubject={activeSubject}
             onSelectSubject={(name) => handleSelectSubject(name)}
+            onRequireDesktop={requireDesktop}
             onImportPackage={(newSubject) => {
               setSubjectsList((prev) => {
                 if (prev.some((s) => s.name === newSubject.name)) return prev;
@@ -1252,6 +1283,14 @@ export default function Home() {
           )}
         </div>
       )}
+
+      {/* ─── DESKTOP INSTALL PROMPT (SHOWN ON WEB FOR LOCAL AI / .RSSH ACTIONS) ─── */}
+      <DesktopRequiredModal
+        isOpen={Boolean(desktopPromptFeature)}
+        featureName={desktopPromptFeature || "Local AI & .rssh packages"}
+        onClose={() => setDesktopPromptFeature(null)}
+        onOpenDownloads={() => navigateTo("download")}
+      />
     </div>
   );
 }

@@ -26,6 +26,7 @@ interface SubjectModalProps {
   activeSubject: string;
   onSelectSubject: (name: string) => void;
   onImportPackage?: (newSubject: SubjectItem) => void;
+  onRequireDesktop?: (featureName: string) => boolean;
 }
 
 export function SubjectModal({
@@ -34,7 +35,8 @@ export function SubjectModal({
   subjectsList,
   activeSubject,
   onSelectSubject,
-  onImportPackage
+  onImportPackage,
+  onRequireDesktop
 }: SubjectModalProps) {
   const [isImporting, setIsImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
@@ -45,6 +47,9 @@ export function SubjectModal({
   if (!isOpen) return null;
 
   const handleProcessFile = async (file: File) => {
+    if (onRequireDesktop && !onRequireDesktop("Import .rssh Course Package")) {
+      return;
+    }
     if (!file.name.endsWith(".rssh") && !file.name.endsWith(".zip")) {
       setImportError("Only .rssh or .zip packages are supported.");
       return;
@@ -128,7 +133,12 @@ export function SubjectModal({
           onDrop={handleDrop}
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
-          onClick={() => fileInputRef.current?.click()}
+          onClick={() => {
+            if (onRequireDesktop && !onRequireDesktop("Import .rssh Course Package")) {
+              return;
+            }
+            fileInputRef.current?.click();
+          }}
           className={`p-5 rounded-2xl border-2 border-dashed transition-all cursor-pointer flex flex-col items-center justify-center text-center gap-2 ${
             isDragOver
               ? "border-[#0071e3] bg-[#0071e3]/10"

@@ -10,7 +10,9 @@
     "dev": "electron . --dev",
     "pack": "electron-builder --dir",
     "dist": "electron-builder",
-    "pack:win": "electron-builder --win --x64"
+    "pack:win": "electron-builder --win --x64",
+    "pack:mac": "electron-builder --mac",
+    "pack:linux": "electron-builder --linux"
   },
   "dependencies": {},
   "devDependencies": {
@@ -37,9 +39,23 @@
         "filter": [
           "**/*"
         ]
+      },
+      {
+        "from": "../local-api",
+        "to": "local-api",
+        "filter": [
+          "**/*",
+          "!tests/**",
+          "!**/__pycache__/**",
+          "!**/*.pyc",
+          "!.pytest_cache/**",
+          "!.venv/**",
+          "!.env"
+        ]
       }
     ],
     "win": {
+      "artifactName": "Axiom-Windows-${arch}-Portable.${ext}",
       "target": [
         {
           "target": "nsis",
@@ -65,7 +81,65 @@
         }
       ]
     },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "category": "public.app-category.education",
+      "icon": "assets/icon.png",
+      "fileAssociations": [
+        {
+          "ext": "rssh",
+          "name": "Axiom Subject Package",
+          "description": "Axiom Relational Syllabus Subject Hub Archive",
+          "role": "Editor"
+        }
+      ]
+    },
+    "dmg": {
+      "artifactName": "Axiom-macOS-${arch}.${ext}"
+    },
+    "linux": {
+      "maintainer": "Axiom Platform <support@axiom.local>",
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "Education",
+      "icon": "assets/icon.png",
+      "fileAssociations": [
+        {
+          "ext": "rssh",
+          "name": "Axiom Subject Package",
+          "description": "Axiom Relational Syllabus Subject Hub Archive",
+          "mimeType": "application/x-axiom-rssh"
+        }
+      ]
+    },
+    "appImage": {
+      "artifactName": "Axiom-Linux-${arch}.${ext}"
+    },
+    "deb": {
+      "artifactName": "Axiom-Linux-${arch}.${ext}"
+    },
     "nsis": {
+      "artifactName": "Axiom-Windows-${arch}-Setup.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,

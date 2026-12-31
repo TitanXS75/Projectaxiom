@@ -32,6 +32,7 @@ interface TeacherWelcomeHubProps {
   onSelectSubject: (subjectName: string) => void;
   onEnterWorkspace: (action?: "create" | "update") => void;
   onCreateNewSubject: (newSubject: { name: string; code: string; units: number }) => void;
+  onRequireDesktop?: (featureName: string) => boolean;
 }
 
 export function TeacherWelcomeHub({
@@ -39,7 +40,8 @@ export function TeacherWelcomeHub({
   activeSubject,
   onSelectSubject,
   onEnterWorkspace,
-  onCreateNewSubject
+  onCreateNewSubject,
+  onRequireDesktop
 }: TeacherWelcomeHubProps) {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newSubjName, setNewSubjName] = useState("");
@@ -60,6 +62,9 @@ export function TeacherWelcomeHub({
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (onRequireDesktop && !onRequireDesktop("Create .rssh Course Package")) {
+      return;
+    }
     if (!newSubjName.trim()) return;
 
     const packageId = packageIdPreview;
@@ -131,7 +136,12 @@ export function TeacherWelcomeHub({
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
         {/* OPTION 1: CREATE NEW SUBJECT */}
         <div
-          onClick={() => setShowCreateModal(true)}
+          onClick={() => {
+            if (onRequireDesktop && !onRequireDesktop("Create .rssh Course Package")) {
+              return;
+            }
+            setShowCreateModal(true);
+          }}
           className="p-7 rounded-3xl bg-[#161618] border border-white/10 hover:border-[#0071e3]/50 hover:bg-[#1a1a1c] transition-all cursor-pointer group flex flex-col justify-between gap-6 shadow-xl relative overflow-hidden"
         >
           <div className="flex flex-col gap-4">

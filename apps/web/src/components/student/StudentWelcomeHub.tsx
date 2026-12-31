@@ -33,6 +33,7 @@ interface StudentWelcomeHubProps {
   onSelectSubject: (subjectName: string) => void;
   onEnterWorkspace: () => void;
   onImportPackage?: (newSubject: SubjectItem) => void;
+  onRequireDesktop?: (featureName: string) => boolean;
 }
 
 export function StudentWelcomeHub({
@@ -40,7 +41,8 @@ export function StudentWelcomeHub({
   activeSubject,
   onSelectSubject,
   onEnterWorkspace,
-  onImportPackage
+  onImportPackage,
+  onRequireDesktop
 }: StudentWelcomeHubProps) {
   const [selected, setSelected] = useState(activeSubject);
   const [isMounting, setIsMounting] = useState(false);
@@ -56,7 +58,17 @@ export function StudentWelcomeHub({
   const [isDragOver, setIsDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const handleOpenImportModal = () => {
+    if (onRequireDesktop && !onRequireDesktop("Import .rssh Course Package")) {
+      return;
+    }
+    setShowImportModal(true);
+  };
+
   const handleProcessFile = async (file: File) => {
+    if (onRequireDesktop && !onRequireDesktop("Import .rssh Course Package")) {
+      return;
+    }
     if (!file.name.endsWith(".rssh") && !file.name.endsWith(".zip")) {
       setImportError("Only .rssh or .zip packages are supported.");
       return;
@@ -103,6 +115,9 @@ export function StudentWelcomeHub({
   ];
 
   const handleStartMounting = (subjectName: string) => {
+    if (onRequireDesktop && !onRequireDesktop("Mount .rssh Course Package")) {
+      return;
+    }
     setSelected(subjectName);
     onSelectSubject(subjectName);
     setMountError(null);
@@ -168,7 +183,7 @@ export function StudentWelcomeHub({
           </span>
           <div className="flex flex-wrap items-center gap-3">
             <button
-              onClick={() => setShowImportModal(true)}
+              onClick={handleOpenImportModal}
               className="px-3.5 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 hover:border-white/20 text-white text-xs font-medium flex items-center gap-2 transition-all cursor-pointer shadow-sm"
             >
               <Upload className="h-3.5 w-3.5 text-[#0071e3]" />
@@ -189,13 +204,21 @@ export function StudentWelcomeHub({
                 Import an existing .rssh syllabus package from your instructor or storage to begin curriculum-grounded learning.
               </p>
             </div>
-            <button
-              onClick={() => setShowImportModal(true)}
-              className="px-5 py-2.5 rounded-xl btn-apple-primary text-xs font-semibold flex items-center gap-2 cursor-pointer"
-            >
-              <Upload className="h-4 w-4" />
-              <span>Import Course Package (.rssh)</span>
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <button
+                onClick={handleOpenImportModal}
+                className="px-5 py-2.5 rounded-xl btn-apple-primary text-xs font-semibold flex items-center gap-2 cursor-pointer"
+              >
+                <Upload className="h-4 w-4" />
+                <span>Import Course Package (.rssh)</span>
+              </button>
+              <button
+                onClick={onEnterWorkspace}
+                className="px-5 py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-white flex items-center gap-2 cursor-pointer transition-colors"
+              >
+                <span>Explore AI Tutor</span>
+              </button>
+            </div>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
